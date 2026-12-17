@@ -1,0 +1,44 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest -q
+
+      # Every notebook must run end to end. It runs against the pipeline's made-up fixture data,
+      # never real data, so nothing here can print a real player name (mtg_metalytics D13/D15).
+      # Outputs stay on the runner: no artifacts are uploaded.
+      - uses: actions/checkout@v4
+        with:
+          repository: rpmcdougall/mtg_metalytics
+          path: mtg_metalytics
+      - name: Build the fixture warehouse
+        working-directory: mtg_metalytics
+        env:
+          METALYTICS_DB_PATH: ${{ runner.temp }}/fixture.duckdb
+          DO_NOT_TRACK: "1"
+        run: |
+          uv sync --locked
+          uv run metalytics load-fixture tests/fixtures/topdeck_tournaments.json
+          uv run metalytics load-fixture tests/fixtures/decklistcache
+          uv run metalytics build --var min_matches=1 --var top_n=2
+      - name: Run every notebook
+        env:
+          METALYTICS_DB_PATH: ${{ runner.temp }}/fixture.duckdb
+        run: |
+          for nb in analyses/*/analysis.py; do
+            echo "::group::$nb"
+            uv run marimo export html "$nb" -o "${{ runner.temp }}/$(basename "$(dirname "$nb")").html"
+            echo "::endgroup::"
+          done
