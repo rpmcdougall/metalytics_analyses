@@ -94,3 +94,39 @@ def test_split_falls_back_on_tiny_data():
     df = pl.DataFrame({"t": ["e1"] * 10, "v": range(10)})
     train, val, test = paired.split_by_group(df, "t")
     assert (train.height, val.height, test.height) == (7, 1, 2)
+
+
+def rps(n_each: int, p: float) -> pl.DataFrame:
+    """Rock-paper-scissors: equal decks, each beats the next with probability p."""
+    rows = []
+    for a, b in [("R", "S"), ("S", "P"), ("P", "R")]:
+        wins = round(n_each * p)
+        rows += [("x", "y", a, b, 1.0)] * wins + [("x", "y", a, b, 0.0)] * (n_each - wins)
+    return frame(rows)
+
+
+def test_pair_terms_capture_rock_paper_scissors():
+    df = rps(400, 0.7)
+    deck_only = paired.fit(df, 0)
+    with_pairs = paired.fit(df, 0, sigma_pair=5.0)
+    probe = frame([("x", "y", "R", "S", 1.0), ("x", "y", "S", "R", 0.0)])
+    assert paired.predict(deck_only, probe) == pytest.approx([0.5, 0.5], abs=0.01)
+    assert paired.predict(with_pairs, probe) == pytest.approx([0.7, 0.3], abs=0.01)
+
+
+def test_pair_terms_are_antisymmetric_and_skip_mirrors():
+    df = rps(100, 0.6)
+    m = paired.fit(df, 0, sigma_pair=1.0)
+    assert set(m.pairs) == {"P | R", "R | S", "P | S"}
+    p = paired.predict(m, frame([("x", "y", "R", "S", 1.0), ("x", "y", "S", "R", 1.0)]))
+    assert p.sum() == pytest.approx(1.0)
+    mirror = paired.predict(m, frame([("x", "y", "R", "R", 1.0)]))
+    assert mirror == pytest.approx([0.5])
+    assert m.pair_frame().columns == ["deck_a", "deck_b", "pair_effect"]
+
+
+def test_pair_terms_shrink_toward_deck_only():
+    df = rps(50, 0.7)
+    tight = paired.fit(df, 0, sigma_pair=0.01)
+    probe = frame([("x", "y", "R", "S", 1.0)])
+    assert paired.predict(tight, probe) == pytest.approx([0.5], abs=0.01)

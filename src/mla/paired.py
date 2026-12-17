@@ -14,6 +14,13 @@ between decks are identified.
 
 sigma_pilot = 0 means "no pilot effects": the deck-only model.
 
+Optional pairwise interactions (``sigma_pair > 0``) add a term per unordered deck pair:
+
+    logit P = (s_i - s_j) + (d_a - d_b) + g_ab,   g_ab = -g_ba ~ N(0, sigma_pair^2)
+
+g is what a one-number-per-deck model can't express: "A beats B more than their strengths say"
+(rock-paper-scissors structure). Mirrors have no pair term.
+
 Input frames have one row per match (not per seat) with columns:
 ``pilot, opponent, deck, opponent_deck, y`` where y is 1 / 0.5 / 0 for the first pilot.
 Player keys stay in memory only; never display them (README rules).
@@ -21,13 +28,14 @@ Player keys stay in memory only; never display them (README rules).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 import polars as pl
 from scipy import optimize, sparse
 
 COLUMNS = ("pilot", "opponent", "deck", "opponent_deck", "y")
+PAIR_SEP = " | "
 
 
 @dataclass(frozen=True)
@@ -38,6 +46,21 @@ class Fit:
     deck_effects: np.ndarray
     sigma_pilot: float
     converged: bool
+    pairs: dict[str, int] = field(default_factory=dict)
+    pair_effects: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    sigma_pair: float = 0.0
+
+    def pair_frame(self) -> pl.DataFrame:
+        """One row per unordered pair: g for (deck_a vs deck_b), deck_a < deck_b."""
+        keys = list(self.pairs)
+        return pl.DataFrame(
+            {
+                "deck_a": [k.split(PAIR_SEP)[0] for k in keys],
+                "deck_b": [k.split(PAIR_SEP)[1] for k in keys],
+                "pair_effect": self.pair_effects[list(self.pairs.values())],
+            },
+            schema={"deck_a": pl.String, "deck_b": pl.String, "pair_effect": pl.Float64},
+        )
 
     def deck_frame(self) -> pl.DataFrame:
         return pl.DataFrame(
@@ -60,16 +83,45 @@ def _signed(rows: int, cols: int, pos: np.ndarray, neg: np.ndarray) -> sparse.cs
     return sparse.csr_matrix((data, (ri, ci)), shape=(rows, cols))
 
 
-def design(df: pl.DataFrame, pilots: dict[str, int], decks: dict[str, int]) -> sparse.csr_matrix:
-    """[pilot block | deck block] design matrix. Unseen pilots or decks contribute 0."""
+def pair_keys(df: pl.DataFrame) -> tuple[pl.Series, np.ndarray]:
+    """Unordered pair key per row ("A | B", A < B; null for mirrors) and the sign of g_ab
+    from the first pilot's side (+1 if they're on A)."""
+    a, b = df["deck"], df["opponent_deck"]
+    lo = pl.select(pl.min_horizontal(a, b)).to_series()
+    hi = pl.select(pl.max_horizontal(a, b)).to_series()
+    key = pl.select(
+        pl.when(lo != hi).then(pl.concat_str([lo, pl.lit(PAIR_SEP), hi])).otherwise(None)
+    ).to_series()
+    sign = np.where((a == lo).to_numpy(), 1.0, -1.0)
+    return key, sign
+
+
+def design(
+    df: pl.DataFrame,
+    pilots: dict[str, int],
+    decks: dict[str, int],
+    pairs: dict[str, int] | None = None,
+) -> sparse.csr_matrix:
+    """[pilot | deck | pair] design matrix. Unseen pilots, decks or pairs contribute 0."""
     n = df.height
     xp = _signed(n, len(pilots), _index(df["pilot"], pilots), _index(df["opponent"], pilots))
     xd = _signed(n, len(decks), _index(df["deck"], decks), _index(df["opponent_deck"], decks))
-    return sparse.hstack([xp, xd], format="csr")
+    blocks = [xp, xd]
+    if pairs:
+        key, sign = pair_keys(df)
+        col = np.array([pairs.get(k, -1) if k is not None else -1 for k in key.to_list()])
+        keep = col >= 0
+        blocks.append(
+            sparse.csr_matrix((sign[keep], (np.arange(n)[keep], col[keep])), shape=(n, len(pairs)))
+        )
+    return sparse.hstack(blocks, format="csr")
 
 
-def fit(df: pl.DataFrame, sigma_pilot: float, sigma_deck: float = 10.0) -> Fit:
-    """MAP fit. ``sigma_pilot`` is the pilot random-effect SD (log-odds); 0 = deck only."""
+def fit(
+    df: pl.DataFrame, sigma_pilot: float, sigma_deck: float = 10.0, sigma_pair: float = 0.0
+) -> Fit:
+    """MAP fit. ``sigma_pilot`` is the pilot random-effect SD (log-odds); 0 = deck only.
+    ``sigma_pair`` > 0 adds shrunk pairwise interactions."""
     missing = set(COLUMNS) - set(df.columns)
     if missing:
         raise ValueError(f"missing columns: {sorted(missing)}")
@@ -80,14 +132,17 @@ def fit(df: pl.DataFrame, sigma_pilot: float, sigma_deck: float = 10.0) -> Fit:
     deck_names = pl.concat([df["deck"], df["opponent_deck"]]).unique().sort().to_list()
     pilots = {p: i for i, p in enumerate(pilot_names)}
     decks = {d: i for i, d in enumerate(deck_names)}
+    pair_names = pair_keys(df)[0].drop_nulls().unique().sort().to_list() if sigma_pair > 0 else []
+    pairs = {k: i for i, k in enumerate(pair_names)}
 
-    x = design(df, pilots, decks)
+    x = design(df, pilots, decks, pairs)
     y = df["y"].to_numpy().astype(float)
     n_p = len(pilots)
     prec = np.concatenate(
         [
             np.full(n_p, 1 / sigma_pilot**2 if with_pilots else 0.0),
             np.full(len(decks), 1 / sigma_deck**2),
+            np.full(len(pairs), 1 / sigma_pair**2 if pairs else 0.0),
         ]
     )
 
@@ -109,9 +164,12 @@ def fit(df: pl.DataFrame, sigma_pilot: float, sigma_deck: float = 10.0) -> Fit:
         pilots=pilots,
         decks=decks,
         pilot_effects=res.x[:n_p],
-        deck_effects=res.x[n_p:],
+        deck_effects=res.x[n_p : n_p + len(decks)],
         sigma_pilot=sigma_pilot,
         converged=bool(res.success),
+        pairs=pairs,
+        pair_effects=res.x[n_p + len(decks) :],
+        sigma_pair=sigma_pair,
     )
 
 
@@ -121,8 +179,8 @@ def _sigmoid(z: np.ndarray) -> np.ndarray:
 
 def predict(model: Fit, df: pl.DataFrame) -> np.ndarray:
     """P(first pilot wins). Pilots or decks not seen in training count as average (0)."""
-    x = design(df, model.pilots, model.decks)
-    theta = np.concatenate([model.pilot_effects, model.deck_effects])
+    x = design(df, model.pilots, model.decks, model.pairs)
+    theta = np.concatenate([model.pilot_effects, model.deck_effects, model.pair_effects])
     return _sigmoid(x @ theta)
 
 
