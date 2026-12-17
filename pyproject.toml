@@ -1,0 +1,40 @@
+[project]
+name = "metalytics-analyses"
+version = "0.1.0"
+description = "Notebook analyses on the mtg_metalytics Modern metagame warehouse"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "altair>=6.4.0",
+    "duckdb==1.5.6",
+    "marimo>=0.26.1",
+    "numpy>=2.5.5",
+    "polars>=2.2.0",
+    "pyarrow>=26.0.1",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mla"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# marimo cells are functions whose return values are consumed by the runtime
+"analyses/**/*.py" = ["B018", "E501"]  # LaTeX in markdown cells runs long
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+]
