@@ -33,9 +33,15 @@ jobs:
           uv run metalytics load-fixture tests/fixtures/topdeck_tournaments.json
           uv run metalytics load-fixture tests/fixtures/decklistcache
           uv run metalytics build --var min_matches=1 --var top_n=2
+      - name: Build fixture snapshots for the backtest (05)
+        run: |
+          uv run python -m mla.snapshots --source "${{ runner.temp }}/fixture.duckdb" \
+            --out "${{ runner.temp }}/snapshots.duckdb" --start 2026-10-05 --end 2026-11-14 \
+            --pipeline mtg_metalytics --var min_matches=1 --var top_n=2
       - name: Run every notebook
         env:
           METALYTICS_DB_PATH: ${{ runner.temp }}/fixture.duckdb
+          METALYTICS_SNAPSHOTS: ${{ runner.temp }}/snapshots.duckdb
         run: |
           for nb in analyses/*/analysis.py; do
             echo "::group::$nb"
