@@ -17,8 +17,8 @@ the dbt models and the mart contract. This one asks questions of the data and wr
 | [02](analyses/02-pilot-skill/) | Deck or pilot: how much of a win rate is player skill? | draft | 1 SD of pilot skill ≈ +7.4 pts vs ≈ +3.5 for deck; adjusting for pilots moves decks < 0.7 pts |
 | [03](analyses/03-matrix-structure/) | Is the matchup matrix mostly one strength number per deck (Bradley-Terry)? | draft | No: pair effects (σg ≈ 0.3) matter as much as pilot skill; the pipeline's shrink-to-50% matches the structured model |
 | [04](analyses/04-nash-meta/) | What's the game-theory-optimal deck against today's field? | draft | No clear best response; the robust equilibrium mixes ~6 decks; Creativity and Living End are thin-data candidates |
-| 05 | Does the sleeper score predict anything? (backtest) | planned, needs an `as_of` var upstream | |
-| [06](analyses/06-deck-clusters/) | Do decklist clusters agree with the archetype rules? | draft | Yes (ARI 0.84, NMI 0.91); Unknown decks form 3 candidate archetypes: blue control, black sacrifice, Gruul Wrenn and Six |
+| [05](analyses/05-sleeper-backtest/) | Does the sleeper score predict anything? (backtest) | draft | Weakly: archetype ordering Spearman 0.20; `ev_field` is over-shrunk (calibration slope 1.38); `ev_top6` doesn't forecast share growth; no sleeper flag fired in 14 snapshots |
+| [06](analyses/06-deck-clusters/) | Do decklist clusters agree with the archetype rules? | draft | Yes (ARI 0.84, NMI 0.91); Unknown decks form 3 candidate archetypes: blue control, black sacrifice, Gruul Wrenn and Six. Added as rules (Dimir Control, Golgari Graveyard, Gruul Valakut) |
 | 07 | Where did Bloodchief players go after the 2026-11-30 ban? | wait for late January data | |
 
 ## Setup

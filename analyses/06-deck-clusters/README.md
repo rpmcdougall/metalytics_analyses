@@ -29,6 +29,9 @@ are hashed in SQL, so player keys never leave the database.
 - Unknown decks sitting in clusters led by a named archetype are probably near-misses of
   existing rules. The notebook lists where they go.
 
+**Follow-up.** The three groups became `likely` rules in mtg_metalytics #42 (Dimir Control,
+Golgari Graveyard, Gruul Valakut): Unknown fell from 4.3% to 3.2% of decks.
+
 **Caveats.** k-means prefers round, equal-sized clusters, so big archetypes split and small
 ones merge. Mainboard only. Turning a cluster into a rule still means profiling real decks in
 mtg_metalytics (CLAUDE.md recipe), with `name_status = likely` until confirmed.
