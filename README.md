@@ -15,7 +15,7 @@ the dbt models and the mart contract. This one asks questions of the data and wr
 |---|---|---|---|
 | [01](analyses/01-sample-size/) | How many matches does it take to tell a 52% deck from a 50% deck? | draft | ~4,900. The median matchup has 14 matches, so single cells are mostly noise |
 | [02](analyses/02-pilot-skill/) | Deck or pilot: how much of a win rate is player skill? | draft | 1 SD of pilot skill ≈ +7.4 pts vs ≈ +3.5 for deck; adjusting for pilots moves decks < 0.7 pts |
-| 03 | Is the matchup matrix mostly one strength number per deck (Bradley-Terry)? | planned | |
+| [03](analyses/03-matrix-structure/) | Is the matchup matrix mostly one strength number per deck (Bradley-Terry)? | draft | No: pair effects (σg ≈ 0.3) matter as much as pilot skill; the pipeline's shrink-to-50% matches the structured model |
 | 04 | What's the game-theory-optimal deck against today's field? | planned | |
 | 05 | Does the sleeper score predict anything? (backtest) | planned, needs an `as_of` var upstream | |
 | 06 | Do decklist clusters agree with the archetype rules? | planned | |
